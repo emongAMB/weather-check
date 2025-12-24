@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Uganda Rain Tracker - Last 4 Years (2022–2025)</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f0f8ff; color: #333; }
+        h1 { text-align: center; color: #006400; }
+        h2 { text-align: center; color: #228b22; }
+        .container { max-width: 1400px; margin: auto; }
+        .locations { display: grid; grid-template-columns: repeat(auto-fit, minmax(600px, 1fr)); gap: 20px; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        .card h3 { margin-top: 0; color: #006400; }
+        .summary { font-weight: bold; margin-bottom: 10px; background: #e6f7e6; padding: 10px; border-radius: 5px; }
+        .month-section { margin-bottom: 20px; }
+        .month-title { font-weight: bold; font-size: 1.2em; background: #add8e6; padding: 5px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 5px; }
+        th, td { padding: 6px; text-align: center; border-bottom: 1px solid #ddd; }
+        th { background: #e6f7e6; }
+        .rain-day { background: #add8e6; font-weight: bold; }
+        .hot-day { background: #ffcccb; }
+        .wettest { background: #87cefa; font-weight: bold; }
+        .loading { text-align: center; font-style: italic; color: #666; padding: 20px; }
+        footer { text-align: center; margin-top: 40px; font-size: 0.9em; color: #666; }
+        details { margin-top: 10px; }
+        summary { cursor: pointer; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Uganda Historical Rain Tracker (2022–2025)</h1>
+        <p style="text-align:center;">Monthly rain days (≥1mm precipitation), total rainfall, wettest day, and hot days (max temp ≥33°C)<br>
+        Locations: Kabarwa (Bukedea), Kacumbala (Bukedea), Nakaloke (Mbale), Kampala<br>
+        Data from Open-Meteo historical archive (reanalysis models) • Updated live on load • Current date: December 24, 2025</p>
+        
+        <div class="locations" id="locations">
+            <!-- Cards will be injected here by JavaScript -->
+        </div>
+    </div>
+
+    <footer>
+        Rain day: ≥1mm precipitation • Hot day: max temperature ≥33°C • Data source: Open-Meteo • For comparison across years and locations
+    </footer>
+
+    <script>
+        const locations = [
+            { name: "Kabarwa (Bukedea)", lat: 1.35, lon: 34.05 },
+            { name: "Kacumbala (Bukedea)", lat: 1.33, lon: 34.08 }, // Approximate, near Bukedea
+            { name: "Nakaloke (Mbale)", lat: 1.143, lon: 34.165 },
+            { name: "Kampala", lat: 0.3136, lon: 32.5811 }
+        ];
+
+        const months = ["January", "February", "March", "April", "May", "June", 
+                         "July", "August", "September", "October", "November", "December"];
+
+        const container = document.getElementById('locations');
+        container.innerHTML = '';
+
+        locations.forEach(loc => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.innerHTML = `<h3>${loc.name}</h3><div class="loading">Fetching 4 years of data...</div>`;
+            container.appendChild(card);
+
+            // Fetch last 4 full years + current partial year
+            const end = new Date();
+            const start = new Date();
+            start.setFullYear(start.getFullYear() - 4);
+            start.setDate(1); // Start from beginning
+
+            const startDate = start.toISOString().split('T')[0];
+            const endDate = end.toISOString().split('T')[0];
+
+            const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${loc.lat}&longitude=${loc.lon}&start_date=${startDate}&end_date=${endDate}&daily=precipitation_sum,temperature_2m_max&timezone=Africa%2FKampala`;
+
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    if (!data.daily) {
+                        card.innerHTML += `<p>Error loading data.</p>`;
+                        return;
+                    }
+
+                    const dates = data.daily.time;
+                    const precip = data.daily.precipitation_sum;
+                    const tmax = data.daily.temperature_2m_max;
+
+                    // Group by year and month
+                    const yearlyData = {};
+
+                    dates.forEach((dateStr, i) => {
+                        const date = new Date(dateStr);
+                        const year = date.getFullYear();
+                        const month = date.getMonth(); // 0-11
+
+                        if (!yearlyData[year]) yearlyData[year] = Array(12).fill().map(() => ({days: [], rainDays: 0, totalRain: 0, maxRain: 0, maxRainDate: '', hotDays: 0}));
+                        
+                        const dayData = {
+                            precip: precip[i] || 0,
+                            temp: tmax[i] || 0,
+                            dateStr: dateStr
+                        };
+
+                        const monthData = yearlyData[year][month];
+                        monthData.days.push(dayData);
+                        if (dayData.precip >= 1) {
+                            monthData.rainDays++;
+                            monthData.totalRain += dayData.precip;
+                            if (dayData.precip > monthData.maxRain) {
+                                monthData.maxRain = dayData.precip;
+                                monthData.maxRainDate = dateStr;
+                            }
+                        }
+                        if (dayData.temp >= 33) monthData.hotDays++;
+                    });
+
+                    // Build HTML
+                    let content = '<div class="summary">Overview across years</div>';
+                    const years = Object.keys(yearlyData).sort().reverse(); // Newest first
+
+                    years.forEach(year => {
+                        content += `<details open><summary><strong>${year} Summary</strong></summary>`;
+                        content += `<table><tr><th>Month</th><th>Rain Days</th><th>Total Rain (mm)</th><th>Wettest Day (mm)</th><th>Hot Days (≥33°C)</th></tr>`;
+                        
+                        yearlyData[year].forEach((monthData, mIdx) => {
+                            const rainDays = monthData.rainDays;
+                            const totalRain = monthData.totalRain.toFixed(1);
+                            const wettest = monthData.maxRain.toFixed(1) + (monthData.maxRainDate ? ` (${monthData.maxRainDate})` : '');
+                            const hotDays = monthData.hotDays;
+
+                            content += `<tr>
+                                <td><strong>${months[mIdx]}</strong></td>
+                                <td>${rainDays}</td>
+                                <td>${totalRain}</td>
+                                <td>${wettest}</td>
+                                <td>${hotDays}</td>
+                            </tr>`;
+                        });
+                        content += `</table></details>`;
+                    });
+
+                    card.innerHTML = `<h3>${loc.name}</h3>${content}`;
+                })
+                .catch(err => {
+                    card.innerHTML += `<p>Failed to load data: ${err.message}</p>`;
+                });
+        });
+    </script>
+</body>
+</html>
