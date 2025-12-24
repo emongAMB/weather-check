@@ -1,0 +1,1 @@
+Are you a farmer in one of these regions/towns struggling to track the rain cycle, hustle no more, with this precise weather info for the past 4 years accuretly pinned down, you r now at liberty to plan better.
